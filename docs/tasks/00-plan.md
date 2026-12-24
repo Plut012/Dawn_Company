@@ -46,6 +46,14 @@ section *v2* below; each task folds what it changes into the v1 sections when it
 - [x] 30 Play screen: the rail and Set — standings, squad and lines fold into a rail and drawer over the board; Set ends aiming a route
 - [x] 31 Integration — every line said over the board, the works in the diorama, letters over roofs, phone labels, play-screen tests (needs 29, 30)
 
+**LAN play (jig, 2026-12-24).** Weak Wi-Fi should cost a player nothing but a moment.
+
+- [ ] 32 A line that holds — a heartbeat finds a dead line in about five seconds; on a reconnect the player's own orders win (needs 31)
+- [ ] 33 The light kit for phones — `dev.sh` gives phones the built game, the laptop keeps hot reload (needs 31)
+
+**Play gate:** a phone on `./dev.sh`; mid-round, turn its Wi-Fi off, change an order, turn it back on. It works if the
+phone returns by itself and the round runs the new order.
+
 ## Dependencies
 
 ```
