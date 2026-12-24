@@ -8,7 +8,7 @@ import { MAPS, mapFor } from '../../../content';
 import { createMatch, orderOptions, viewFor } from '../../../rules';
 import { key, label, neighbors, parseKey } from '../../../shared/hex';
 import type { ClientMsg, ServerMsg } from '../../../shared/protocol';
-import type { GameState, Hex, Unit } from '../../../shared/types';
+import type { GameState, Hex, Order, Unit } from '../../../shared/types';
 import type { App } from '../screen';
 
 const board = vi.hoisted(() => ({ tap: null as null | ((hex: unknown, unit: unknown) => void), marks: [] as { kind: string }[] }));
@@ -31,6 +31,7 @@ let state: GameState;
 let unmount: () => void;
 let sent: ClientMsg[];
 let root: HTMLElement;
+let setLine: (online: boolean) => void;
 const heard = new Map<string, ((m: never) => void)[]>();
 
 const say = async (m: ServerMsg) => { for (const cb of heard.get(m.t) ?? []) cb(m as never); await settle(); };
@@ -44,7 +45,7 @@ const pick = (u: Unit) => q<HTMLButtonElement>(`.play-pip[data-unit="${u.id}"]`)
 const tap = (hex: Hex) => board.tap!(hex, state.units.find((u) => u.owner === 0 && key(u.pos) === key(hex)) ?? null);
 const farHex = (): Hex => parseKey(Object.keys(state.map.cells).at(-1)!);
 
-async function mount(scores = [0, 0]): Promise<void> {
+async function mount(scores = [0, 0], orders: Order[] | null = null): Promise<void> {
   state = { ...createMatch(mapFor(2) ?? Object.values(MAPS)[0], [
     { player: 0, units: ['rifleman', 'rifleman', 'engineer', 'gunner'] },
     { player: 1, units: ['rifleman', 'rifleman'] },
@@ -55,11 +56,11 @@ async function mount(scores = [0, 0]): Promise<void> {
   document.body.replaceChildren(root);
   const app = {
     seat: 0, host: true, go: () => {},
-    data: { t: 'plan', view: viewFor(state, 0), seats, timer: null, orders: null, purchases: null },
+    data: { t: 'plan', view: viewFor(state, 0), seats, timer: null, orders, purchases: null },
     net: {
       send: (m: ClientMsg) => { sent.push(m); },
       on: (t: string, cb: (m: never) => void) => { heard.set(t, [...(heard.get(t) ?? []), cb]); return () => {}; },
-      onStatus: () => {},
+      onStatus: (cb: (on: boolean) => void) => { setLine = cb; cb(true); },
     },
   } as unknown as App;
   unmount = playScreen.mount(root, app);
@@ -224,5 +225,136 @@ describe('Set (30)', () => {
     chitOf('set').click();
     tap(b.pos);
     expect(q('.play-pip.selected')!.dataset.unit).toBe(b.id);
+  });
+});
+
+describe('back on the line (32)', () => {
+  /** The server's `plan` for the round, with what it holds and whether the seat is ready there. */
+  const back = async (orders: Order[] | null, ready = false, view = viewFor(state, 0)): Promise<void> => {
+    await say({ t: 'plan', view, seats: seats.map((s) => (s.seat === 0 ? { ...s, ready } : s)), timer: 60_000, orders, purchases: null });
+    vi.advanceTimersByTime(1_000);
+  };
+  const pull = () => q<HTMLButtonElement>('.play .lever')!.click();
+  const ambush = (u: Unit): Order => ({ unit: u.id, kind: 'ambush' });
+  const order = (u: Unit) => { pick(u); chitOf('ambush').click(); };
+  const cut = () => { vi.advanceTimersByTime(1_000); setLine(false); sent.length = 0; };
+  const types = () => sent.map((m) => m.t);
+
+  it('keeps the newer draft over the older one the server holds, and sends it', async () => {
+    order(own('gunner'));
+    cut();
+    order(own('rifleman'));
+    setLine(true);
+    await back([ambush(own('gunner'))]);
+    expect(root.querySelectorAll('.play-pip.ordered')).toHaveLength(2);
+    expect(sent).toEqual([{ t: 'draft', orders: expect.arrayContaining([ambush(own('gunner')), ambush(own('rifleman'))]), purchases: [] }]);
+    expect(q('.play-readouts')!.textContent).toContain('0:59');
+  });
+
+  it('keeps an order taken back taken back', async () => {
+    order(own('gunner'));
+    cut();
+    chitOf('hold').click();
+    setLine(true);
+    await back([ambush(own('gunner'))]);
+    expect(q('.play-pip.ordered')).toBeNull();
+    expect(sent).toEqual([{ t: 'draft', orders: [], purchases: [] }]);
+  });
+
+  it('keeps a buy-back the server never heard of', async () => {
+    const man = own('rifleman');
+    const view = viewFor(state, 0);
+    view.scores = [20, 0];
+    view.units = view.units.map((u) => (u.id === man.id ? { ...u, status: 'down', returnRound: 5 } : u));
+    await back(null, false, view);
+    cut();
+    q<HTMLButtonElement>('.play-rail-key')!.click();
+    q<HTMLButtonElement>(`[data-buy="${man.id}"]`)!.click();
+    setLine(true);
+    await back(null, false, view);
+    expect(sent).toEqual([{ t: 'draft', orders: [], purchases: [{ kind: 'return', unit: man.id }] }]);
+  });
+
+  it('leaves the man in hand and a half-made aim alone', async () => {
+    const u = own('engineer');
+    pick(u);
+    chitOf('move').click();
+    cut();
+    setLine(true);
+    await back(null);
+    expect(q('.play-pip.selected')!.dataset.unit).toBe(u.id);
+    expect(chitOf('set')).not.toBeNull();
+    expect(board.marks.some((m) => m.kind === 'options')).toBe(true);
+  });
+
+  it('lever down here, up there: sends the orders', async () => {
+    order(own('gunner'));
+    cut();
+    pull();
+    setLine(true);
+    await back([ambush(own('gunner'))], false);
+    expect(sent).toEqual([{ t: 'orders', orders: [ambush(own('gunner'))], purchases: [] }]);
+    expect(q('.play .lever')!.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('lever up here, down there: takes it back, then sends the draft', async () => {
+    order(own('gunner'));
+    pull();
+    cut();
+    pull();
+    order(own('rifleman'));
+    setLine(true);
+    await back([ambush(own('gunner'))], true);
+    expect(types()).toEqual(['recall', 'draft']);
+    expect(sent[1]).toMatchObject({ orders: expect.arrayContaining([ambush(own('rifleman'))]) });
+    expect(q('.play .lever')!.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('lever down in both, but the orders changed under it: the server gets the new ones', async () => {
+    order(own('gunner'));
+    pull();
+    cut();
+    pull();
+    order(own('rifleman'));
+    pull();
+    setLine(true);
+    await back([ambush(own('gunner'))], true);
+    expect(types()).toEqual(['orders']);
+    expect(sent[0]).toMatchObject({ orders: expect.arrayContaining([ambush(own('rifleman'))]) });
+  });
+
+  it('starts another round as the server has it, and sends it nothing from the round that passed', async () => {
+    order(own('gunner'));
+    cut();
+    order(own('rifleman'));
+    setLine(true);
+    order(state.units.filter((u) => u.owner === 0 && u.type === 'rifleman')[1]);     // the line is up, but which round it is has not been said yet
+    pull();
+    vi.advanceTimersByTime(1_000);
+    await back([ambush(own('gunner'))], false, { ...viewFor(state, 0), round: 2 });
+    expect(sent).toEqual([]);
+    expect(root.querySelectorAll('.play-pip.ordered')).toHaveLength(1);
+    expect(q('.play .lever')!.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('says the signal is lost, over an old answer, and stops saying so when it is back', async () => {
+    tap(farHex());
+    cut();
+    expect(over()).toMatch(/^Signal lost/);
+    setLine(true);
+    expect(over()).not.toMatch(/Signal lost/);
+    await back(null);
+    expect(over()).not.toMatch(/Signal lost/);
+  });
+
+  it('a fresh screen takes what the server holds, over its own saved draft', async () => {
+    const held = [ambush(own('gunner'))];
+    order(own('rifleman'));
+    unmount();
+    await mount([0, 0], held);
+    vi.advanceTimersByTime(1_000);
+    expect(q('.play-pip.ordered')!.dataset.unit).toBe(own('gunner').id);
+    expect(root.querySelectorAll('.play-pip.ordered')).toHaveLength(1);
+    expect(sent).toEqual([]);
   });
 });

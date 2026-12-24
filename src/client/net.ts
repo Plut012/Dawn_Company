@@ -1,5 +1,5 @@
-// The socket to the host. Keeps the seat token, reconnects by itself, and
-// hands server messages to whoever listens. Plain DOM-free except for
+// The socket to the host. Keeps the seat token, notices a dead line, reconnects
+// by itself, and hands server messages to whoever listens. Plain DOM-free except for
 // WebSocket and localStorage, both of which are guarded.
 
 import type { ClientMsg, ServerMsg } from '../shared/protocol';
@@ -14,6 +14,8 @@ export interface Net {
 
 const RETRY_MS = [250, 500, 1000, 2000, 3000];
 const AWAY_MS = 3000;            // hidden longer than this, the line is not trusted: a phone that slept may hold a dead socket
+const CHECK_MS = 1000;           // how often the line is looked at; every second look sends a `ping`
+const SILENT_MS = 5000;          // nothing heard, or still dialling, for this long: the line is dead, whatever the browser says
 const SEAT_TAKEN = 4000;        // the close code the server uses when another window takes the seat
 
 function store(): Storage | null {
@@ -36,6 +38,9 @@ export function connect(slot?: string): Net {
   let attempt = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let heard = 0;                                 // when this socket last showed life, or was last given a fresh start
+  let checked = Date.now();                      // when the line was last looked at
+  let pingDue = false;
   const listeners = new Map<string, Set<(msg: never) => void>>();
   const statusListeners: ((online: boolean) => void)[] = [];
 
@@ -66,16 +71,20 @@ export function connect(slot?: string): Net {
       return;
     }
     ws = sock;
+    heard = Date.now();
     sock.onopen = () => {
       if (ws !== sock) return;
+      heard = Date.now();
       attempt = 0;
       setOnline(true);
       if (wantSeat) sendJoin();
     };
     sock.onmessage = (ev) => {
       if (ws !== sock) return;
+      heard = Date.now();
       let msg: ServerMsg;
       try { msg = JSON.parse(String(ev.data)) as ServerMsg; } catch { return; }
+      if (msg.t === 'pong') return;
       if (msg.t === 'welcome') {
         token = msg.token;
         wantSeat = true;
@@ -108,16 +117,43 @@ export function connect(slot?: string): Net {
   /** Hang up and dial again at once. The seat token takes the seat back and the server sends the current state. */
   function redial(): void {
     if (stopped) return;
-    const old = ws;
-    ws = null;
     clearTimeout(timer);
     attempt = 0;
-    setOnline(false);
-    try { old?.close(); } catch { /* already gone */ }
+    hangUp();
     open();
   }
 
+  /** Let go of the socket. Whatever it still says is ignored: `ws !== sock`. */
+  function hangUp(): void {
+    const old = ws;
+    ws = null;
+    setOnline(false);
+    try { old?.close(); } catch { /* already gone */ }
+  }
+
+  const hidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+  /**
+   * Look at the line. A look that came late (a throttled timer, a page busy building the board, a clock
+   * that was changed) or in a hidden page proves nothing about the line, so the silence is counted afresh.
+   */
+  function check(): void {
+    const now = Date.now();
+    const late = Math.abs(now - checked - CHECK_MS) > CHECK_MS;
+    checked = now;
+    if (!ws) return;                             // between dials; `retry` has it
+    if (late || hidden()) heard = now;
+    if (now - heard >= SILENT_MS) {
+      if (ws.readyState === WebSocket.OPEN) redial();
+      else { hangUp(); retry(); }                // a dial that never got through is a failed one, and backs off
+      return;
+    }
+    pingDue = late || !pingDue;
+    if (pingDue) rawSend({ t: 'ping' });
+  }
+
   open();
+  setInterval(check, CHECK_MS);
 
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     let hiddenAt: number | null = null;
@@ -125,7 +161,9 @@ export function connect(slot?: string): Net {
       if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
       const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
       hiddenAt = null;
-      if (away >= AWAY_MS || !ws || ws.readyState !== WebSocket.OPEN) redial();
+      if (away >= AWAY_MS || !ws || ws.readyState !== WebSocket.OPEN) { redial(); return; }
+      heard = Date.now();
+      rawSend({ t: 'ping' });
     });
     window.addEventListener('online', redial);
   }

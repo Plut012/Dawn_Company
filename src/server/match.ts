@@ -58,8 +58,11 @@ function cleanName(raw: unknown, seat: number): string {
   return s || `Player ${seat + 1}`;
 }
 
+/** What the room deals with: everything but `ping`, which main.ts answers itself. */
+type RoomMsg = Exclude<ClientMsg, { t: 'ping' }>;
+
 /** Shape check for whatever arrived. Returns the message, or a reason it is not one. */
-export function parseClientMsg(x: unknown): ClientMsg | string {
+export function parseClientMsg(x: unknown): RoomMsg | string {
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return 'Messages must be JSON objects.';
   const m = x as Record<string, unknown>;
   switch (m.t) {

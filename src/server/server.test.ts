@@ -185,6 +185,30 @@ describe('server over real sockets', () => {
     }
   }, 30000);
 
+  it('answers ping with pong, with and without a seat, and keeps it from the room (32)', async () => {
+    const own = mkdtempSync(join(tmpdir(), 'dawn-company-test-'));
+    const srv = await startServer(0, own);
+    const saved = port;
+    port = srv.port;
+    const c = new Client();
+    try {
+      await c.open();
+      c.send({ t: 'ping' });
+      await c.next('pong');
+      c.send({ t: 'join', name: 'Ann' });
+      await c.next('welcome');
+      await c.next('lobby');
+      c.send({ t: 'ping' });
+      await c.next('pong');
+      expect(c.inbox).toEqual([]);                        // no error, no `lobby`: the room never heard of it
+    } finally {
+      c.ws.close();
+      port = saved;
+      srv.child.kill();
+      rmSync(own, { recursive: true, force: true });
+    }
+  }, 20000);
+
   it('serves only inside dist, and not the repo around it', async () => {
     for (const path of ['/..%2f..%2fpackage.json', '/../package.json', '/%2e%2e/%2e%2e/package.json', '/src/server/main.ts']) {
       const res = await fetch(`http://127.0.0.1:${port}${path}`);

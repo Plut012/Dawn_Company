@@ -11,7 +11,8 @@ export type ClientMsg =
   | { t: 'orders'; orders: Order[]; purchases?: Purchase[] }   // playing: commit (lever down)
   | { t: 'draft'; orders: Order[]; purchases?: Purchase[] }    // playing: the orders as they stand; does not commit
   | { t: 'recall' }                               // playing: lever up, before resolve
-  | { t: 'rematch' };                             // over: host only, back to lobby
+  | { t: 'rematch' }                              // over: host only, back to lobby
+  | { t: 'ping' };                                // any time, seat or no seat: is the line alive?
 
 export type ServerMsg =
   | { t: 'welcome'; seat: PlayerId; token: string; host: boolean; mapId: string; squad: UnitTypeId[] }
@@ -20,4 +21,5 @@ export type ServerMsg =
   | { t: 'seats'; seats: SeatStatus[] }
   | { t: 'resolve'; events: GameEvent[]; view: PlayerView; seats: SeatStatus[]; timer: number | null }
   | { t: 'rejected'; errors: OrderError[] }
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  | { t: 'pong' };                                // the answer to `ping`

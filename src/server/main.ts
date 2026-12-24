@@ -245,6 +245,8 @@ server.on('upgrade', (req, socket, head) => {
         } catch {
           return dispatch([{ to: id, msg: { t: 'error', message: 'That was not JSON.' } }]);
         }
+        // The line's own business: answered here, seat or no seat, and never seen by the room or its log.
+        if ((parsed as { t?: unknown } | null)?.t === 'ping') return dispatch([{ to: id, msg: { t: 'pong' } }]);
         dispatch(room.handle(id, parsed));
       } catch (e) {
         console.error('handler failed:', (e as Error).message);

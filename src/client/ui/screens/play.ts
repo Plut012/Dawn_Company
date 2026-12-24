@@ -8,7 +8,7 @@
 import { MODES, OBJECTIVE_KINDS, TERRAIN, UNITS, WORKS } from '../../../content';
 import { actionOf, buyBackCost, followUpOptions, lineOpen, orderOptions } from '../../../rules';
 import { eq, key, label, parseKey } from '../../../shared/hex';
-import type { SeatStatus, ServerMsg } from '../../../shared/protocol';
+import type { ClientMsg, SeatStatus, ServerMsg } from '../../../shared/protocol';
 import type { Hex, HexKey, Order, OrderKind, PlayerView, Purchase, Unit, UnitId, WorkId } from '../../../shared/types';
 import { START_SCALE, createBoard } from '../../render';
 import type { Board, Mark } from '../../render';
@@ -67,6 +67,8 @@ export const playScreen: Screen = {
     let draft: Draft = {};
     let buys: Purchase[] = [];                              // buy-backs pencilled in with the draft (18)
     let phase: Phase = 'plan';
+    let planning: string | null = null;                     // (32) the round on the screen (its `draftSignature`); null while one plays out
+    let inStep = true;                                      // (32) false from a lost line until the next `plan` says where the match is
     let selected: UnitId | null = null;
     let mode: Aim | null = null;                            // the order now being aimed on the map
     let fromHere = false;                                   // fire or special aimed from where the unit stands, though it has a move
@@ -174,9 +176,13 @@ export const playScreen: Screen = {
     const tell = (line: Line | null): void => { note = line; said++; };     // null: the unit's own line, said afresh
     const say = (text: string, danger = false): void => tell({ text, danger });
     const persist = (): void => { if (view) saveDraft(sessionStore(), slot, draftSignature(session.token, view), draft); };
+    // (32) After a lost line the match may be a round further on, so nothing is sent until the server's `plan` has
+    // come; `agree` then says it all at once. Nothing is stored for that: the screen itself is what is unsent.
+    const send = (msg: ClientMsg): void => { if (inStep) app.net.send(msg); };
+    const commit = (): void => send({ t: 'orders', orders: toOrders(draft), purchases: buys });
     // The draft as it stands goes to the server while the lever is up; the server runs it at the bell.
     const draftSender = throttled(() => {
-      if (view && phase === 'plan' && !spectating()) app.net.send({ t: 'draft', orders: toOrders(draft), purchases: buys });
+      if (view && phase === 'plan' && !spectating()) send({ t: 'draft', orders: toOrders(draft), purchases: buys });
     }, DRAFT_GAP_MS);
     off.push(() => draftSender.cancel());
 
@@ -748,10 +754,10 @@ export const playScreen: Screen = {
       if (down) {
         rejected = new Map();
         phase = 'sent';
-        app.net.send({ t: 'orders', orders: toOrders(draft), purchases: buys });
+        commit();
       } else {
         phase = 'plan';
-        app.net.send({ t: 'recall' });
+        send({ t: 'recall' });
       }
       refresh();
     }
@@ -794,7 +800,19 @@ export const playScreen: Screen = {
 
     // ---- following the server. Messages are taken one at a time: a round plays out before the next thing.
 
-    /** Snap to a view and start planning from it. */
+    /**
+     * (32) Back on the line in the round being planned: this screen's orders are the newest there are, so the
+     * server is brought round to them. A lever that is down sends them even if the seat is ready there, since
+     * they may have changed under it; the same orders twice do no harm.
+     */
+    function agree(readyThere: boolean): void {
+      if (spectating()) return;
+      if (phase === 'sent') { commit(); return; }
+      if (readyThere) send({ t: 'recall' });
+      draftSender.poke();
+    }
+
+    /** Snap to a view and start planning from it; or, if its round is already on the screen, carry on with that. */
     function plan(m: WithView): void {
       if (dead) return;
       if (m.view.over) {
@@ -806,7 +824,15 @@ export const playScreen: Screen = {
       seats = m.seats;
       board?.setView(m.view);
       deadline = m.timer === null ? null : Date.now() + m.timer;
-      // What the server holds for this seat is what will run, so it is what the screen shows. Only a
+      const readyThere = m.seats.find((s) => s.seat === m.view.player)?.ready ?? false;
+      const round = draftSignature(session.token, m.view);
+      if (round === planning) {
+        refresh();
+        agree(readyThere);
+        return;
+      }
+      planning = round;
+      // A round new to this screen: what the server holds for this seat is what will run, so it is shown. Only a
       // server that holds nothing lets this tab's own saved draft in, and then tells the server of it.
       const held = m.t === 'plan' ? m.orders ?? null : null;      // a `resolve` starts a round with nothing held
       draft = prune(m.view, held ? fromOrders(held) : loadDraft(sessionStore(), slot, draftSignature(session.token, m.view)));
@@ -820,7 +846,7 @@ export const playScreen: Screen = {
       const mine = ownUnits(m.view).filter((u) => u.status !== 'down');
       if (spectating()) selected = null;
       else if (!mine.some((u) => u.id === selected)) selected = mine[0]?.id ?? null;
-      phase = m.seats.find((s) => s.seat === m.view.player)?.ready && !spectating() ? 'sent' : 'plan';
+      phase = readyThere && !spectating() ? 'sent' : 'plan';
       draftSender.cancel();
       if (held === null && phase === 'plan' && (toOrders(draft).length > 0 || buys.length > 0)) draftSender.poke();
       if (!framed && board && mine.length > 0 && !wholeMapFits(m.view)) {
@@ -850,6 +876,7 @@ export const playScreen: Screen = {
     async function playRound(m: Extract<ServerMsg, { t: 'resolve' }>): Promise<void> {
       if (dead || !view || !board) { plan(m); return; }
       phase = 'playback';
+      planning = null;
       draftSender.cancel();
       mode = null;
       pending = null;
@@ -898,7 +925,7 @@ export const playScreen: Screen = {
     if (first?.view) next(() => plan(first));
 
     off.push(
-      app.net.on('plan', (m) => next(() => plan(m))),
+      app.net.on('plan', (m) => { inStep = true; next(() => plan(m)); }),
       app.net.on('resolve', (m) => next(() => playRound(m))),
       app.net.on('seats', (m) => next(() => { seats = m.seats; refresh(); })),
       app.net.on('rejected', (m) => next(() => {
@@ -923,7 +950,15 @@ export const playScreen: Screen = {
         refresh();
       })),
     );
-    app.net.onStatus((on) => { if (!dead) { online = on; refresh(); } });
+    app.net.onStatus((on) => {
+      if (dead) return;
+      if (!on) {
+        inStep = false;
+        if (!pending) note = null;               // an old answer must not stand in front of "signal lost"; a question may
+      } else if (!online) said++;                // back: say how things stand, in place of "signal lost"
+      online = on;
+      refresh();
+    });
 
     return () => {
       dead = true;

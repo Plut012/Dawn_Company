@@ -48,7 +48,7 @@ section *v2* below; each task folds what it changes into the v1 sections when it
 
 **LAN play (jig, 2026-12-24).** Weak Wi-Fi should cost a player nothing but a moment.
 
-- [ ] 32 A line that holds — a heartbeat finds a dead line in about five seconds; on a reconnect the player's own orders win (needs 31)
+- [x] 32 A line that holds — a heartbeat finds a dead line in about five seconds; on a reconnect the player's own orders win (needs 31)
 - [ ] 33 The light kit for phones — `dev.sh` gives phones the built game, the laptop keeps hot reload (needs 31)
 
 **Play gate:** a phone on `./dev.sh`; mid-round, turn its Wi-Fi off, change an order, turn it back on. It works if the
@@ -654,7 +654,8 @@ export type ClientMsg =
   | { t: 'orders'; orders: Order[]; purchases?: Purchase[] }   // playing: commit (lever down); purchases (18)
   | { t: 'draft'; orders: Order[]; purchases?: Purchase[] }    // playing: the orders as they stand; does not commit (15)
   | { t: 'recall' }                               // playing: lever up, before resolve
-  | { t: 'rematch' };                             // over: host only, back to lobby
+  | { t: 'rematch' }                              // over: host only, back to lobby
+  | { t: 'ping' };                                // any time, seat or no seat: is the line alive? (32)
 
 export type ServerMsg =
   | { t: 'welcome'; seat: PlayerId; token: string; host: boolean; mapId: string; squad: UnitTypeId[] }
@@ -663,7 +664,8 @@ export type ServerMsg =
   | { t: 'seats'; seats: SeatStatus[] }
   | { t: 'resolve'; events: GameEvent[]; view: PlayerView; seats: SeatStatus[]; timer: number | null }
   | { t: 'rejected'; errors: OrderError[] }
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  | { t: 'pong' };                                // the answer to `ping` (32)
 ```
 - `timer` is milliseconds left to plan when the message was sent; null = no timer.
 - `plan` is sent at match start and to a player who reconnects mid-match.
@@ -684,7 +686,8 @@ export type ServerMsg =
   (no `rejected`) and what was held stays; one from a seat that is ready, out, or out of turn is ignored.
   `recall` keeps the held orders. The client sends `draft` on every change while the lever is up, at most about
   three times a second, always the latest; it no longer sends anything in the last second. `plan.orders` is what
-  is held (null if nothing), sent on a reconnect or reload so the screen shows what will run; `plan` is never
+  is held (null if nothing), sent on a reconnect or reload; a screen new to the round shows it, one already planning
+  the round keeps its own (32, below). `plan` is never
   sent at a round change (that is `resolve`), where the held orders are cleared. The match log is unchanged:
   it records the orders that ran.
 - **Purchases (task 18).** Held with the orders under the same rules: `orders` and `draft` are validated with their
@@ -695,6 +698,16 @@ export type ServerMsg =
   down man's card says "Back in N", "Back at round's end", "Bought back" or "Cut off", and carries a key "Buy back · N
   supply" when he can be bought back (press again to take it back); the log strip says purchases and returns; the results
   screen says supply.
+- **The line (task 32).** The client sends `ping` every 2 s on an open socket; `main.ts` answers `pong` itself, so
+  neither reaches the room, the log or a screen. Any message counts as life. After 5 s of silence the client hangs up
+  and dials again at once; a dial stuck for 5 s is given up and counts as a failed one (the back-off holds). A check
+  that ran late, or in a hidden page, starts the 5 s afresh. The server's own 15 s WebSocket ping is separate.
+- **Who wins on a reconnect (task 32).** A `plan` for the round a mounted play screen is already planning (same
+  `draftSignature`) brings the timer, seats and view; the screen's draft, buy-backs, lever, selection and aim stay, and
+  the server is brought round to them: lever down sends `orders` (also when the seat is ready there, as they may have
+  changed); lever up sends `draft`, after a `recall` if the seat is ready there. A fresh mount, a reload or another
+  round takes what the server holds. From a lost line until that `plan` the play screen sends nothing, so orders for a
+  round that has passed never reach the next one.
 
 ### Board — `src/client/render/index.ts` (06, `play` completed by 07)
 
