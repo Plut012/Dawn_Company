@@ -46,11 +46,12 @@ npm run server -- --port 8091 --timer 30
 
 With `npm run dev` and `npm run server` running:
 
-- `http://localhost:5173/` — the game.
+- `http://localhost:5173/` — the game. `?kit=lowpoly` draws it with the older, plainer kit.
 - `http://localhost:5173/dev.html` — every seat on one screen (2, 3 or 4
   frames, phone- or laptop-shaped). "Quick start" seats and readies them all;
   press Start in the first frame. A dev tool: it is not in the build.
-- `http://localhost:5173/eval/NN-name.html` — one evaluation page per task.
+- `http://localhost:5173/eval/NN-name.html` — evaluation pages of the earlier tasks,
+  as records; some say at the top that they no longer run. Checks live in `npm test`.
 
 ## Docs
 

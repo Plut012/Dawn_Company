@@ -93,8 +93,8 @@ export function lowpolyKit(): VisualKit {
     unit,
     mark,
 
-    objective(obj, owner) {
-      const marker = objective(obj, owner);
+    objective(obj, owner, terrainAt) {
+      const marker = objective(obj, owner, terrainAt);
       markers.set(obj.id, marker);
       return marker;
     },

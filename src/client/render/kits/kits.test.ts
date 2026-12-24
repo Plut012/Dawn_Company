@@ -7,7 +7,7 @@ import { dioramaKit } from './diorama';
 import { lowpolyKit } from './lowpoly';
 import { rigOf } from './lowpoly/units';
 import { FIGURE_TYPES } from './diorama/units';
-import { UNITS } from '../../../content';
+import { UNITS, WORKS } from '../../../content';
 import { CROPS, corn } from './diorama/crops';
 import { wallLines, wallRuns } from './diorama/walls';
 import type { UnitStatus } from '../../../shared/types';
@@ -79,14 +79,11 @@ describe('diorama kit', () => {
     expect(() => kit.tile('open', Number.NaN, { q: 0, r: 0 })).not.toThrow();
   });
 
-  it('hands the works, and a unit type it has no figure for, to lowpoly: the same shapes', () => {
+  it('hands what it does not know to lowpoly: the same shapes', () => {
     const kit = dioramaKit();
     const low = lowpolyKit();
     const hex = { q: 3, r: 2 };
-    expect(shape(kit.tile('wire', 1, hex))).toEqual(shape(low.tile('wire', 1, hex)));
-    for (const terrain of ['sandbags', 'wire', 'nest']) {
-      expect(shape(kit.tile(terrain, 0, hex))).toEqual(shape(low.tile(terrain, 0, hex)));
-    }
+    expect(shape(kit.tile('lava', 1, hex))).toEqual(shape(low.tile('lava', 1, hex)));
     // A type nobody knows is lowpoly's placeholder (every part after its base) on the diorama's base.
     const theirs = low.unit('tank', 1).object;
     const ours = kit.unit('tank', 1).object;
@@ -578,6 +575,44 @@ describe('diorama kit', () => {
     }
     // A hex off the board is no wall.
     expect(wallRuns(all(null))).toEqual(wallRuns(all('open')));
+  });
+
+  // ---- (31) the engineer's works
+
+  it('makes every work itself, seen round a man who is dug in, and hiding neither his mark nor the hex behind\'s', () => {
+    const hex = { q: 3, r: 2 };
+    for (const { terrain } of Object.values(WORKS)) {
+      const kit = dioramaKit();
+      const tile = kit.tile(terrain, 1, hex);
+      expect(shape(tile)).toEqual(shape(dioramaKit().tile(terrain, 1, hex)));
+      expect(shape(tile)).not.toEqual(shape(lowpolyKit().tile(terrain, 1, hex)));
+      const work = named(tile, 'work');
+      expect(work.position.y).toBeCloseTo(0.5, 5);
+      expect(veiled(tile)).toContain(work);                                   // opaque: the veil covers it
+      expect(veiled(tile).length).toBeLessThanOrEqual(3);
+      const at = pts(work);
+      for (const [x, y, z] of at) {
+        expect(Math.max(Math.abs(x) / 0.866, Math.abs(z) + Math.abs(x) / Math.sqrt(3))).toBeLessThan(1.06);     // on its own hex
+        expect(z - 0.7 * y).toBeGreaterThan(-1.1);
+        if (Math.abs(Math.abs(x) - 0.866) < 0.33) expect(z - 0.7 * y).toBeGreaterThan(-1.03);                   // the mark of a man behind
+        if (terrain !== 'wire' && z > 0) {
+          expect(Math.hypot(x, z)).toBeGreaterThan(0.64);                     // nothing where he stands
+          if (Math.abs(x) < 0.3) expect(z - 0.7 * y).toBeGreaterThan(0.5);    // nor in front of his mark
+        }
+      }
+      // Outside the round ring of a dug-in man (its bags reach 0.82), to the front: a work under a foxhole is still a work.
+      if (terrain !== 'wire') expect(at.filter(([x, y, z]) => z > 0.3 && y > 0.12 && Math.hypot(x, z) > 0.83).length).toBeGreaterThan(200);
+    }
+    expect(meshes(dioramaKit().tile('wire', 0, hex)).some((m) => m.name === 'sign')).toBe(true);
+  });
+
+  it('lifts an objective\'s letter over the roof of a house, in both kits, and leaves it be in the open', () => {
+    const village = { id: 'C', kind: 'village', hexes: [{ q: 1, r: 1 }], value: 2, zone: null };
+    for (const kit of [dioramaKit(), lowpolyKit()]) {
+      const open = height(kit.objective(village, null));
+      expect(height(kit.objective(village, null, () => 'open'))).toBeCloseTo(open, 5);
+      expect(height(kit.objective(village, null, () => 'building'))).toBeGreaterThan(open + 0.5);
+    }
   });
 
   it('draws the same hex the same way twice, and another hex differently', () => {

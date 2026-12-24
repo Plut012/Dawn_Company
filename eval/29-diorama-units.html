@@ -87,7 +87,7 @@ engineer at I5 builds sandbags on J5 (<code>build</code>). The effects are lowpo
 <h2 id="real-match">3. In a real match</h2>
 <p><code>npm run dev</code> and <code>npm run server</code>, then <code>http://localhost:5173/dev.html?kit=diorama</code>: the query reaches every
 frame (<code>/?slot=dev1&amp;kit=diorama</code>), and the play screen and the manual make their kit with <code>makeKit(kitFromUrl())</code>.
-Without <code>?kit=diorama</code> everything is lowpoly, and lowpoly looks as it did (the kit does not implement <code>renderer</code>).
+Since 2026-11-23 the diorama is the default and <code>?kit=lowpoly</code> asks for the old kit; when this was written, without <code>?kit=diorama</code> everything was lowpoly, and lowpoly looks as it did (the kit does not implement <code>renderer</code>).
 A single client: <code>http://localhost:5173/?kit=diorama</code>.</p>
 
 <h2 id="notes">4. Notes: what was judged, what was not, what falls short</h2>

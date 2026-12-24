@@ -71,18 +71,19 @@ shown by the part itself.
 | Readout | Stencil numerals on a dark plate: round, score, timer | normal · alert (Rust) |
 | Unit card | Silhouette, name, role, player mark | ready · selected (Amber outline) · pinned (Rust) · down (faded, struck through) |
 | Stepper | − count + with point cost, for the squad builder | idle · at-limit · unaffordable (Rust) |
-| Report strip | One typed line of what just happened | normal · danger (Rust edge) |
+| Report strip | One typed line of what just happened. On the play screen it lies over the board, at the far end from the selected man, long enough to read; a question stays until answered | normal · danger (Rust edge) |
 | Map marks | In-world marks, below | per mark |
 
 Touch targets are at least 40 px.
 
 ## The world
-- **Board:** 3D hex map, tilted top-down. Hills are flat stepped levels,
-  buildings plain blocks, woods clumps of simple trees, crops pale rows
-  (hill tint 2), low walls short paper blocks, water a slate top. Hex grid is 1 px Ink
-  at 25% opacity with stencilled coordinates.
-- **Units:** simple low-poly figures with a thin ink outline, each carrying
-  its player mark. Effects are equally simple.
+**The world is real, the information is drawn.** (The `diorama` kit, the default since 2026-11-23.)
+- **Board:** 3D hex map, tilted top-down, as a wargamer's diorama: turf and
+  earth, real trees, farmhouses whose roofs lift off when someone is inside,
+  corn, dry-stone walls, sandbags, logs and wire. Hills are flat stepped
+  levels. Drawn on it, in Paper: the hex grid and stencilled coordinates.
+- **Units:** painted miniatures, told apart by silhouette, each on a drawn
+  base in the player's colour with their mark. Effects are simple and drawn.
 - **Light:** a low amber sun, long shadows, mist in low ground. This is where
   the "vibe" lives.
 - **Map marks (meanings are fixed):** Amber ring = selected unit · Amber
@@ -91,10 +92,9 @@ Touch targets are at least 40 px.
   sight.
 
 **Visuals are a replaceable kit.** What stays fixed across kits is this doc:
-palette roles, player marks, and the meaning of each map mark. The v1
-low-poly tiles, figures and effects are the *first* kit, not the definition;
-better ones can replace them piece by piece (see `render` in
-`docs/vision.md`).
+palette roles, player marks, and the meaning of each map mark. The first,
+flat low-poly kit is still there (`?kit=lowpoly`), and still draws the marks
+and effects for both (see `render` in `docs/vision.md`).
 
 ## Screens
 There are no per-screen design docs, on purpose: screens are composed from

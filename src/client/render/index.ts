@@ -332,7 +332,7 @@ export function createBoard(canvas: HTMLCanvasElement, kit: VisualKit): Board {
   function drawObjective(objective: Objective, owner: PlayerId | null): void {
     const old = flags.get(objective.id);
     if (old) objectiveLayer.remove(old.object);
-    const object = kit.objective(objective, owner);
+    const object = kit.objective(objective, owner, (h) => tiling.terrainOf(key(h)));
     const origin = hexToWorld(objective.hexes[0]);
     object.position.copy(origin);
     object.traverse((part) => {

@@ -9,7 +9,7 @@
 // through whatever stands in front, so a tree or a house never hides an order.
 
 import * as THREE from 'three';
-import type { Hex, Objective, PlayerId } from '../../../../shared/types';
+import type { Hex, Objective, PlayerId, TerrainId } from '../../../../shared/types';
 import { hexToPixel, within } from '../../../../shared/hex';
 import type { KitCtx } from '../../kit';
 import type { Mark } from '../../index';
@@ -263,7 +263,10 @@ function cloth(owner: PlayerId | null): THREE.Group {
   return g;
 }
 
-export function objective(obj: Objective, owner: PlayerId | null): THREE.Object3D {
+/** (31) How much higher a flag in a house stands, so that its letter clears the roof. */
+const OVER_ROOF = 0.62;
+
+export function objective(obj: Objective, owner: PlayerId | null, terrainAt?: (hex: Hex) => TerrainId | undefined): THREE.Object3D {
   const g = new THREE.Group();
   const origin = hexToPixel(obj.hexes[0], 1);
   const at = (h: Hex) => { const p = hexToPixel(h, 1); return { x: p.x - origin.x, z: p.y - origin.y }; };
@@ -276,8 +279,9 @@ export function objective(obj: Objective, owner: PlayerId | null): THREE.Object3
   }
 
   const hq = obj.zone !== null;
-  const HEIGHT = hq ? 2.05 : 1.45;
   const stand = obj.hexes[Math.floor(obj.hexes.length / 2)];
+  const lift = terrainAt?.(stand) === 'building' ? OVER_ROOF : 0;
+  const HEIGHT = (hq ? 2.05 : 1.45) + lift;
   const flag = new THREE.Group();
   const p = at(stand);
   flag.position.set(p.x, 0, p.z);
@@ -301,7 +305,8 @@ export function objective(obj: Objective, owner: PlayerId | null): THREE.Object3
     letter.position.z = 0.01;
     tag.add(letter);
   }
-  tag.position.set(0, 0.62, -0.42);
+  // Leaning back to face the camera, its top edge must still be in front of the pole, or the pole crosses the letter.
+  tag.position.set(0, 0.9 + lift, -0.22);
   tag.rotation.x = FACE_CAMERA;
   flag.add(post, banner, tag);
   g.add(flag);

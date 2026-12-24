@@ -1,7 +1,7 @@
-// The diorama kit (26): a trial of another direction. "The world is real, the information is drawn."
+// The diorama kit (26), the game's own since 2026-11-23. "The world is real, the information is drawn."
 //
 // It makes these itself: the light and air (environment, light, renderer, fog), open ground, woods and
-// buildings (27), water, crops and low walls (28), and the squad: the rifleman (26) and
+// buildings (27), water, crops and low walls (28), the engineer's works (31), and the squad: the rifleman (26) and
 // the gunner, sniper, mortar, medic and engineer (29). Everything else it asks of a lowpoly kit it holds, call by call, and then dresses for this
 // light (look.dress): lit parts sink into the mist, drawn parts keep the palette's colours.
 //
@@ -19,6 +19,7 @@ import { openTile } from './tiles';
 import { wallTile } from './walls';
 import { waterTile } from './water';
 import { woodsTile } from './woods';
+import { isWork, workTile } from './works';
 import { FIGURE_TYPES, base, figure } from './units';
 
 /** Phones: the side of the sun's one shadow map, in texels (lowpoly's is 2048). */
@@ -136,6 +137,7 @@ export function dioramaKit(): VisualKit {
       if (terrain === 'water') return waterTile(look, elevation, hex, around);
       if (terrain === 'crops') return cropsTile(look, elevation, hex, around);
       if (terrain === 'wall') return wallTile(look, elevation, hex, around);
+      if (isWork(terrain)) return workTile(look, terrain, elevation, hex);
       return look.dress(lowpoly.tile(terrain, elevation, hex));
     },
 
@@ -156,8 +158,8 @@ export function dioramaKit(): VisualKit {
     },
 
     mark: (mark, ctx) => look.dress(lowpoly.mark(mark, ctx)),
-    objective(obj, owner) {
-      const marker = look.dress(lowpoly.objective(obj, owner));
+    objective(obj, owner, terrainAt) {
+      const marker = look.dress(lowpoly.objective(obj, owner, terrainAt));
       flags.push(marker);
       if (flags.length > 64) flags.shift();
       return marker;

@@ -29,6 +29,7 @@ import { scoreWord, survives } from '../outcome';
 import type { Line } from '../lines';
 import type { App, Screen } from '../screen';
 import { session } from '../session';
+import { createToast } from '../toast';
 
 type WithView = Extract<ServerMsg, { t: 'plan' | 'resolve' }>;
 type Phase = 'plan' | 'sent' | 'playback';
@@ -53,7 +54,6 @@ const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(don
 
 // (30) The Set chit: done shaping a route.
 const SET_ICON = '<path d="M6 17l7 7L26 8"/>';
-const TOAST_MS = 4_000;
 
 export const playScreen: Screen = {
   mount(root: HTMLElement, app: App): () => void {
@@ -77,8 +77,7 @@ export const playScreen: Screen = {
     let note: Line | null = null;                           // a passing line: an answer to the last tap
     let read = 0;                                           // (30) how many of the round's lines have been seen in the drawer
     let drawerOpen = false;                                 // (30) the rail opened into its drawer
-    let toasted = '';                                       // the warning last put over the board
-    let toastTimer: ReturnType<typeof setTimeout> | null = null;
+    let said = 0;                                           // (31) times the player was told something; see ../toast
     let deadline: number | null = null;
     let online = true;
     let board: Board | null = null;
@@ -136,9 +135,11 @@ export const playScreen: Screen = {
     rail.append(railKey, railPips);
     railKey.addEventListener('click', () => openDrawer(!drawerOpen));
 
-    const toast = report('');                               // a warning, over the board for a moment
+    const toast = report('');                               // (31) the line just said, over the board for a moment
     toast.classList.add('play-toast');
     toast.hidden = true;
+    const over = createToast((l) => { toast.set(l.text, l.danger); toast.classList.toggle('low', !southern()); toast.hidden = false; }, () => { toast.hidden = true; });
+    off.push(() => over.stop());
 
     const canvas = el('canvas');
     const boardBox = el('div', 'play-board');
@@ -166,9 +167,12 @@ export const playScreen: Screen = {
       for (const s of seats) out[s.seat] = s.name;
       return out;
     };
+    /** Is the man in hand in the southern half of the map? The line over the board goes to the other end, off him and his ground. */
+    const southern = (): boolean => { const u = unit(selected); return !!u && !!view && u.pos.r >= view.map.rows / 2; };
     const spectating = (): boolean => !!view && (view.eliminated[view.player] ?? false);
     const unit = (id: UnitId | null): Unit | null => (id && view ? view.units.find((u) => u.id === id) ?? null : null);
-    const say = (text: string, danger = false): void => { note = { text, danger }; };
+    const tell = (line: Line | null): void => { note = line; said++; };     // null: the unit's own line, said afresh
+    const say = (text: string, danger = false): void => tell({ text, danger });
     const persist = (): void => { if (view) saveDraft(sessionStore(), slot, draftSignature(session.token, view), draft); };
     // The draft as it stands goes to the server while the lever is up; the server runs it at the bell.
     const draftSender = throttled(() => {
@@ -454,11 +458,12 @@ export const playScreen: Screen = {
       // chits
       const sel = unit(selected);
       const name = sel ? unitName(sel) : '';
-      who.textContent = sel ? `${name}${sel.status === 'ready' ? '' : ` · ${sel.status}`}` : 'Squad';
+      who.textContent = sel ? `${name} · ${UNITS[sel.type]?.name ?? sel.type}${sel.status === 'ready' ? '' : ` · ${sel.status}`}` : 'Squad';
       const live = sel && sel.status !== 'down' ? sel : null;
       const options = live ? orderOptions(v, live.id) : null;
       const kinds: ChitKind[] = ['hold', ...(options?.kinds ?? (['move', 'dash', 'fire', 'ambush'] as OrderKind[]))];
       const locked = phase !== 'plan';
+      chitRow.classList.toggle('works', choosing !== null && !locked);
       if (live && choosing && choosing.unit === live.id && !locked) {
         chitRow.replaceChildren(...workKeys(v, live), keyButton({ label: 'Cancel', onPress: () => { choosing = null; refresh(); } }));
       } else chitRow.replaceChildren(...kinds.map((k) => {
@@ -505,40 +510,25 @@ export const playScreen: Screen = {
         logList.replaceChildren(...log.map((l) => report(l.text, l.danger)));
         logList.scrollTop = logList.scrollHeight;
       }
-      flash(line);
+      if (drawerOpen) over.putAway(line, said);
+      else over.offer(line, said, choosing !== null || pending !== null);
 
       board?.setMarks(marks());
     }
-
-    /** (30) A warning line goes over the board for a few seconds, once per line; anything else clears it. */
-    function flash(line: Line): void {
-      if (!line.danger || drawerOpen) {
-        toasted = line.danger ? line.text : '';
-        toast.hidden = true;
-        return;
-      }
-      if (line.text === toasted) return;
-      toasted = line.text;
-      toast.set(line.text, true);
-      toast.hidden = false;
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { toast.hidden = true; }, TOAST_MS);
-    }
-    off.push(() => { if (toastTimer) clearTimeout(toastTimer); });
 
     function openDrawer(open: boolean): void {
       drawerOpen = open;
       drawer.hidden = scrim.hidden = !open;
       railKey.setAttribute('aria-expanded', String(open));
       rail.classList.toggle('open', open);
-      if (open) { read = log.length; toast.hidden = true; }
+      if (open) read = log.length;
       refresh();
     }
 
     /** (30) Done aiming a move or dash: the route stands as drawn. */
     function setAim(): void {
       mode = null;
-      note = null;
+      tell(null);
       refresh();
     }
 
@@ -598,7 +588,7 @@ export const playScreen: Screen = {
       fromHere = false;
       pending = null;
       choosing = null;
-      note = null;
+      tell(null);
     }
 
     function pressCard(id: UnitId): void {
@@ -619,7 +609,7 @@ export const playScreen: Screen = {
     function pressChit(k: ChitKind): void {
       const u = unit(selected);
       if (phase !== 'plan' || !u || u.status === 'down') return;
-      note = null;
+      tell(null);
       pending = null;
       choosing = null;
       if (k === 'hold') { setOrder(null, u.id); mode = null; }
@@ -672,7 +662,7 @@ export const playScreen: Screen = {
 
       if (aiming && sel && mode) {
         const kind = mode;
-        note = null;
+        tell(null);
         const options = orderOptions(v, sel.id);
         if (kind === 'move' || kind === 'dash') {
           // A hex a teammate stands on is a hex like any other here: the route may pass it or end on it.
@@ -681,7 +671,7 @@ export const playScreen: Screen = {
           const then = kind === 'move' ? followUpOf(draft, sel.id) : null;
           if (current.length > 0 && eq(current[current.length - 1], hex)) { setAim(); return; }   // (30) its end again: set
           const route = layRoute(v.map, sel.pos, current, hex, allowance(v, sel, kind));
-          if (route === null) say(`${label(hex)} is out of reach for ${unitName(sel)}.`);
+          if (route === null) say(`${label(hex)} is out of reach for ${unitName(sel)}.`, true);
           else if (route.length === 0) setOrder(null, sel.id);        // clearing the move clears its follow-up
           else if (kind === 'dash') setOrder({ unit: sel.id, kind, path: route }, sel.id);
           else {
@@ -700,7 +690,7 @@ export const playScreen: Screen = {
         if (!legal) {
           pending = null;
           if (own && own.id !== sel.id && own.status !== 'down') { select(own.id); refresh(); return; }
-          say(`${unitName(sel)}: ${label(hex)} is not a marked hex for ${actionName(sel.type, kind).toLowerCase()}.`);
+          say(`${unitName(sel)}: ${label(hex)} is not a marked hex for ${actionName(sel.type, kind).toLowerCase()}.`, true);
           refresh();
           return;
         }
@@ -750,7 +740,7 @@ export const playScreen: Screen = {
 
     function throwLever(down: boolean): void {
       if (!view || phase === 'playback') return;
-      note = null;
+      tell(null);
       pending = null;
       choosing = null;
       mode = null;
@@ -867,13 +857,15 @@ export const playScreen: Screen = {
       note = null;
       log = [];
       read = 0;
-      const tell = teller(view, names());
+      const reporter = teller(view, names());
       refresh();
       const list = moments(m.events);
       for (let i = 0; i < list.length && !dead; i++) {
-        const lines = tell.tell(list[i].events);
+        const lines = reporter.tell(list[i].events);
         if (lines.length > 0) {
           log.push(...lines);
+          // One moment's lines are said together; the last of the round stay up into the next plan.
+          tell({ text: lines.map((l) => l.text).join(' '), danger: lines.some((l) => l.danger) });
           refresh();
         }
         if (list[i].kind === 'beat') {
@@ -921,8 +913,8 @@ export const playScreen: Screen = {
         log = [...log, ...lines];
         const bad = [...rejected.keys()][0];
         if (bad) select(bad);
-        note = lines.length === 1 ? lines[0]
-          : { text: `${lines.length} orders rejected. Lever is back up. Open the log for each.`, danger: true };
+        tell(lines.length === 1 ? lines[0]
+          : { text: `${lines.length} orders rejected. Lever is back up. Open the rail for each.`, danger: true });
         refresh();
       })),
       app.net.on('error', (m) => next(() => {

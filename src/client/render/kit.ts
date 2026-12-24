@@ -45,7 +45,7 @@ export interface VisualKit {
   tile(terrain: TerrainId, elevation: number, hex: Hex, around?: Around): THREE.Object3D;   // (28) around: what lies on the six neighbours
   unit(type: UnitTypeId, owner: PlayerId): UnitVisual;
   mark(mark: Mark, ctx: KitCtx): THREE.Object3D;
-  objective(obj: Objective, owner: PlayerId | null): THREE.Object3D;   // the area, and a flag in the owner's colour
+  objective(obj: Objective, owner: PlayerId | null, terrainAt?: (hex: Hex) => TerrainId | undefined): THREE.Object3D;   // the area, and a flag in the owner's colour; (31) terrainAt: what is drawn on a hex, so that a sign can clear a roof
   fog(): THREE.Material;                                // veil over unseen hexes
   effect?(event: GameEvent, ctx: KitCtx): Promise<void>;   // added by task 07
   light?(scene: THREE.Scene, dawn: number): void;       // (19) 0 = first light, 1 = full day; the board eases it
