@@ -49,7 +49,7 @@ section *v2* below; each task folds what it changes into the v1 sections when it
 **LAN play (jig, 2026-12-24).** Weak Wi-Fi should cost a player nothing but a moment.
 
 - [x] 32 A line that holds — a heartbeat finds a dead line in about five seconds; on a reconnect the player's own orders win (needs 31)
-- [ ] 33 The light kit for phones — `dev.sh` gives phones the built game, the laptop keeps hot reload (needs 31)
+- [x] 33 The light kit for phones — `dev.sh` gives phones the built game, the laptop keeps hot reload (needs 31)
 
 **Play gate:** a phone on `./dev.sh`; mid-round, turn its Wi-Fi off, change an order, turn it back on. It works if the
 phone returns by itself and the round runs the new order.

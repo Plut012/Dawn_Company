@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
-# Dawn Company — the dev table: game server + Vite (hot reload) in one terminal.
-# If either is already up (from this repo), it is stood down and restarted.
-# Ctrl+C stops both.
+# Dawn Company — the dev table in one terminal: game server, Vite (hot reload, for
+# this machine) and `vite build --watch`, which keeps dist/ following the source.
+# Phones get that build from the game server: far lighter than Vite's dev pages.
+# Anything of these already up (from this repo) is stood down and restarted, and
+# that includes a ./run.sh or `npm start` host: they share port 8080.
+# Ctrl+C stops all three.
 #
 # Usage: ./dev.sh [server args, e.g. --timer 0]
-#   DS_PORT=8081       game server port
+#   DS_PORT=8080       game server port (the phones open this one)
 #   DS_VITE_PORT=5199  Vite port (the one you open)
 #   DS_KIT=lowpoly     kit in the printed links (default: none, so the game's own, diorama)
 set -uo pipefail
 cd "$(dirname "$0")"
 here=$(pwd -P)
 
-SERVER_PORT=${DS_PORT:-8081}
+SERVER_PORT=${DS_PORT:-8080}
 VITE_PORT=${DS_VITE_PORT:-5199}
 KIT=${DS_KIT-}
 
-amber=$'\e[38;5;214m'; khaki=$'\e[38;5;180m'; moss=$'\e[38;5;108m'; rust=$'\e[38;5;131m'
+amber=$'\e[38;5;214m'; khaki=$'\e[38;5;180m'; moss=$'\e[38;5;108m'; slate=$'\e[38;5;109m'; rust=$'\e[38;5;131m'
 dim=$'\e[2m'; off=$'\e[0m'
 say()  { printf '%s%s%s  %s\n' "$dim" "$(date +%H:%M:%S)" "$off" "$*"; }
 ok()   { say "${khaki}$*${off}"; }
@@ -59,10 +62,29 @@ clear_port() {  # port, name
   ok "$2 stood down (the hard way)."
 }
 
+# The build watcher holds no port, so it is known by its command line. There is one dist/, so one press.
+presses() {
+  local pid
+  for pid in $(pgrep -f '^([^ ]*/)?node node_modules/\.bin/vite build --watch'); do ours "$pid" && echo "$pid"; done
+}
+
+clear_press() {
+  local pids
+  pids=$(presses)
+  [ -z "$pids" ] && return 0
+  say "Press already running. Standing it down..."
+  kill $pids 2>/dev/null
+  for _ in $(seq 50); do [ -z "$(presses)" ] && { ok "Press stood down."; return 0; }; sleep 0.1; done
+  kill -9 $(presses) 2>/dev/null; sleep 0.3
+  [ -z "$(presses)" ] || fail "The press won't stand down."
+  ok "Press stood down (the hard way)."
+}
+
 clear_port "$SERVER_PORT" "Radio"
 clear_port "$VITE_PORT" "Map table"
+clear_press
 
-# ---- the two voices, tagged
+# ---- the three voices, tagged
 
 tag() {  # name, colour
   local name=$1 colour=$2 line
@@ -82,6 +104,30 @@ tag() {  # name, colour
   done
 }
 
+# Cuts the build's chatter to one line a rebuild, and errors in full, in rust.
+# On the first finished build it leaves word, and clears out what earlier runs left in dist/assets.
+brief() {
+  local line failing=
+  while IFS= read -r line; do
+    line=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$line")   # its own colours would cover the rust
+    case $line in
+      'build started'*) failing= ;;
+      'built in '*)
+        if [ ! -e "$mark/built" ]; then
+          find dist/assets -type f ! -newer "$mark/start" -delete
+          : > "$mark/built"
+        fi
+        line=${line#built in }
+        echo "fresh prints for the phones (${line%.})" ;;
+      *'Build failed'*|*'error during build'*) failing=1; echo "${rust}${line}${off}" ;;
+      *) [ -n "$failing" ] && [ -n "$line" ] && echo "${rust}${line}${off}" ;;
+    esac
+  done
+}
+
+mark=$(mktemp -d) || fail "Nowhere to leave a note (mktemp failed)."
+: > "$mark/start"
+
 say "Radio warming up on $SERVER_PORT..."
 node_modules/.bin/tsx src/server/main.ts --port "$SERVER_PORT" "$@" > >(tag radio "$khaki") 2>&1 &
 spid=$!
@@ -91,25 +137,32 @@ DS_SERVER_PORT=$SERVER_PORT node_modules/.bin/vite --port "$VITE_PORT" --strictP
   > >(tag map "$moss") 2>&1 &
 vpid=$!
 
+# Old files stay until the new ones are written (--emptyOutDir false), so a phone never finds the page missing.
+say "Inking the press for the phones..."
+node_modules/.bin/vite build --watch --emptyOutDir false --clearScreen false \
+  > >(brief | tag press "$slate") 2>&1 &
+bpid=$!
+
 stop() {
   trap - INT TERM EXIT
   echo
   say "Striking camp..."
-  kill "$spid" "$vpid" 2>/dev/null
-  wait "$spid" "$vpid" 2>/dev/null
+  kill "$spid" "$vpid" "$bpid" 2>/dev/null
+  wait "$spid" "$vpid" "$bpid" 2>/dev/null
+  rm -rf "$mark"
   ok "Fires out. Gone before the light."
   exit 0
 }
 trap stop INT TERM EXIT
 
-# ---- wait for both, then hand out the links
+# ---- wait for all three, then hand out the links
 
-for _ in $(seq 150); do
-  [ -n "$(holders "$SERVER_PORT")" ] && [ -n "$(holders "$VITE_PORT")" ] && break
-  kill -0 "$spid" 2>/dev/null && kill -0 "$vpid" 2>/dev/null || break
-  sleep 0.1
-done
-if [ -n "$(holders "$SERVER_PORT")" ] && [ -n "$(holders "$VITE_PORT")" ]; then
+alive() { kill -0 "$spid" 2>/dev/null && kill -0 "$vpid" 2>/dev/null && kill -0 "$bpid" 2>/dev/null; }
+ready() { [ -n "$(holders "$SERVER_PORT")" ] && [ -n "$(holders "$VITE_PORT")" ] && [ -e "$mark/built" ]; }
+
+# No time limit: if the first build fails, the links follow the fix.
+until ready || ! alive; do sleep 0.1; done
+if ready; then
   q=${KIT:+?kit=$KIT}
   lan=$(hostname -I 2>/dev/null | awk '{print $1}')
   echo
@@ -117,13 +170,15 @@ if [ -n "$(holders "$SERVER_PORT")" ] && [ -n "$(holders "$VITE_PORT")" ]; then
   say "  this machine  ${amber}http://localhost:$VITE_PORT/$q${off}"
   say "  all seats     ${amber}http://localhost:$VITE_PORT/dev.html$q${off}"
   if [ -n "$lan" ]; then
-    say "  phones        ${amber}http://$lan:$VITE_PORT/$q${off}"
-    node -e "require('qrcode-terminal').generate(process.argv[1], { small: true })" "http://$lan:$VITE_PORT/$q" 2>/dev/null
+    say "  phones        ${amber}http://$lan:$SERVER_PORT/$q${off}"
+    say "${dim}                after a change, reload the phone by hand for the new build${off}"
+    node -e "require('qrcode-terminal').generate(process.argv[1], { small: true })" "http://$lan:$SERVER_PORT/$q" 2>/dev/null
   fi
   say "${dim}Ctrl+C strikes camp.${off}"
   echo
 fi
 
-wait -n "$spid" "$vpid"
+wait -n "$spid" "$vpid" "$bpid"
 kill -0 "$spid" 2>/dev/null || warn "The radio's gone quiet (server stopped)."
 kill -0 "$vpid" 2>/dev/null || warn "The map table's gone over (Vite stopped)."
+kill -0 "$bpid" 2>/dev/null || warn "The press has jammed (build watcher stopped)."

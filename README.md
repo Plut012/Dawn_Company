@@ -36,13 +36,18 @@ npm run server -- --port 8091 --timer 30
 
 | Command | What it does |
 |---|---|
-| `./dev.sh` | Server (8081) and Vite (5199) in one terminal, restarting either if it is already up; prints the links and a phone QR. `DS_PORT`, `DS_VITE_PORT`, `DS_KIT`; any arguments go to the server. Ctrl+C stops both. |
+| `./dev.sh` | Server (8080), Vite (5199) and a build watcher in one terminal, restarting whatever is already up; prints the links and a phone QR. `DS_PORT`, `DS_VITE_PORT`, `DS_KIT`; any arguments go to the server. Ctrl+C stops all three. See below. |
 | `npm run dev` | Vite dev server on port 5173 (the port must be free: it does not fall back to another). Proxies `/ws` to the game server on 8080. |
 | `npm run server` | The game server on 8080. Run it next to `npm run dev`. |
 | `npm test` | Unit and integration tests (Vitest). |
 | `npm run typecheck` | `tsc --noEmit`. |
 | `npm run bots` | Smoke test: mindless bots play whole matches against a real server on a spare port and check fog of war, orders, events, scores and the order log. `npm run bots -- --matches 300 --seed 20261117`; also `--players 2`. Exit code is non-zero on any failure. |
 | `npm run build` | Client build into `dist/`. |
+
+With `./dev.sh`, this machine plays on Vite (`localhost:5199`, hot reload) and phones
+play the built game from the server (port 8080), which is far lighter over wifi. The
+build follows the source; reload a phone by hand to get it. It shares port 8080 with
+`./run.sh` and `npm start`, so starting `./dev.sh` stands such a host down.
 
 With `npm run dev` and `npm run server` running:
 
