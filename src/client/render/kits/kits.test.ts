@@ -27,14 +27,14 @@ const height = (o: THREE.Object3D): number => {
 };
 
 describe('kit selection', () => {
-  it('reads ?kit=diorama, and takes anything else for lowpoly', () => {
-    expect(kitFromUrl('?kit=diorama')).toBe('diorama');
-    expect(kitFromUrl('?slot=dev1&kit=diorama&auto=x')).toBe('diorama');
+  it('reads ?kit=lowpoly, and takes anything else for diorama', () => {
     expect(kitFromUrl('?kit=lowpoly')).toBe('lowpoly');
-    expect(kitFromUrl('?kit=Diorama')).toBe('lowpoly');
-    expect(kitFromUrl('?kit=')).toBe('lowpoly');
-    expect(kitFromUrl('')).toBe('lowpoly');
-    expect(kitFromUrl()).toBe('lowpoly');      // no page, no query
+    expect(kitFromUrl('?slot=dev1&kit=lowpoly&auto=x')).toBe('lowpoly');
+    expect(kitFromUrl('?kit=diorama')).toBe('diorama');
+    expect(kitFromUrl('?kit=Lowpoly')).toBe('diorama');
+    expect(kitFromUrl('?kit=')).toBe('diorama');
+    expect(kitFromUrl('')).toBe('diorama');
+    expect(kitFromUrl()).toBe('diorama');      // no page, no query
   });
 
   it('makes the kit asked for: only the diorama sets up the renderer', () => {

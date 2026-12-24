@@ -6,14 +6,14 @@
 # Usage: ./dev.sh [server args, e.g. --timer 0]
 #   DS_PORT=8081       game server port
 #   DS_VITE_PORT=5199  Vite port (the one you open)
-#   DS_KIT=diorama     kit in the printed links ("" for the default)
+#   DS_KIT=lowpoly     kit in the printed links (default: none, so the game's own, diorama)
 set -uo pipefail
 cd "$(dirname "$0")"
 here=$(pwd -P)
 
 SERVER_PORT=${DS_PORT:-8081}
 VITE_PORT=${DS_VITE_PORT:-5199}
-KIT=${DS_KIT-diorama}
+KIT=${DS_KIT-}
 
 amber=$'\e[38;5;214m'; khaki=$'\e[38;5;180m'; moss=$'\e[38;5;108m'; rust=$'\e[38;5;131m'
 dim=$'\e[2m'; off=$'\e[0m'
