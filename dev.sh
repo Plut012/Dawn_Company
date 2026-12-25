@@ -91,7 +91,7 @@ tag() {  # name, colour
   while IFS= read -r line; do
     line=${line%$'\r'}
     case $line in
-      ''|'Players open:'|'  http://'*|*'➜'*|*[█▄▀]*) continue ;;   # the links and QR below replace these
+      ''|'Players open:'|'Only if that one '*|'  http://'*|*'➜'*|*[█▄▀]*) continue ;;   # the links and QR below replace these
     esac
     line=$(sed -E 's/^[0-9]{1,2}:[0-9]{2}:[0-9]{2} [AP]M //; s/^\[vite\] //; s/^\(client\) //' <<<"$line")
     case $line in

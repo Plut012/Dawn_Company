@@ -6,6 +6,7 @@
 //   --matches <dir>   where order logs go (default ./matches)
 
 import { randomBytes } from 'node:crypto';
+import { createSocket } from 'node:dgram';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -275,14 +276,34 @@ server.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Try --port.` : e.message);
   process.exit(1);
 });
-server.listen(port, '0.0.0.0', () => {
+/**
+ * The address this machine uses to reach the rest of the world, or null. A machine may have several, and the
+ * first is often a virtual adapter no phone can reach (WSL, Hyper-V, VirtualBox). "Connecting" a UDP socket
+ * only asks the system for its route: nothing is sent.
+ */
+function outwardAddress(): Promise<string | null> {
+  return new Promise((done) => {
+    const probe = createSocket('udp4');
+    const end = (address: string | null): void => { try { probe.close(); } catch { /* already closed */ } done(address); };
+    probe.on('error', () => end(null));
+    try { probe.connect(53, '1.1.1.1', () => end(probe.address().address)); } catch { end(null); }
+  });
+}
+
+server.listen(port, '0.0.0.0', async () => {
   console.log(`Dawn Company server listening on port ${port} (timer ${timerSec > 0 ? `${timerSec}s` : 'off'})`);
-  const urls: string[] = [];
+  const found: string[] = [];
   for (const addrs of Object.values(networkInterfaces())) {
-    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) urls.push(`http://${a.address}:${port}`);
+    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) found.push(a.address);
   }
-  if (urls.length === 0) urls.push(`http://localhost:${port}`);
+  const outward = await outwardAddress();
+  if (outward && found.includes(outward)) found.sort((a, b) => Number(b === outward) - Number(a === outward));
+  const [first, ...others] = (found.length > 0 ? found : ['localhost']).map((a) => `http://${a}:${port}`);
   console.log('Players open:');
-  for (const u of urls) console.log(`  ${u}`);
-  qrcode.generate(urls[0], { small: true });
+  console.log(`  ${first}`);
+  if (others.length > 0) {
+    console.log('Only if that one does not load:');
+    for (const u of others) console.log(`  ${u}`);
+  }
+  qrcode.generate(first, { small: true });
 });

@@ -18,6 +18,19 @@ the address (and a QR code) for the others, e.g. `http://192.168.1.120:8080`.
 Everyone opens it, types a name, picks a squad (a preset is one tap) and
 throws the ready lever. The first to join is the host and presses Start.
 
+### On Windows
+
+1. Install [Node.js](https://nodejs.org) (the LTS version).
+2. Get the game: on GitHub, *Code → Download ZIP*, then right-click it and *Extract All*.
+3. Double-click **`run.cmd`** in the folder. The first time takes a minute or two.
+4. If Windows asks about Node.js and the firewall, tick **Private networks** and allow it.
+
+Phones scan the QR code. From a terminal it takes the options below: `run.cmd --timer 120`.
+Phones cannot load the page? Check that Windows has the network as *Private*
+(Settings → Network & internet), and that nobody is on a guest network.
+
+### Options
+
 Server options, after `--`:
 
 ```
